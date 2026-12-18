@@ -20,6 +20,15 @@
     padding: 0;
     user-select: none;
     -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+}
+
+html, body {
+    overscroll-behavior: none;
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
 }
 
 body {
@@ -29,15 +38,15 @@ body {
     background-color: var(--bg-primary);
     color: var(--text-primary);
     overflow: hidden;
-    width: 100vw;
-    height: 100dvh;
 }
 
 #game-container {
-    position: relative;
-    width: 100vw;
-    height: 100dvh;
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
     overflow: hidden;
+    overscroll-behavior: none;
 }
 
 canvas {
@@ -45,6 +54,7 @@ canvas {
     width: 100%;
     height: 100%;
     background: radial-gradient(circle at center, #2e1a36 0%, #0d0710 100%);
+    touch-action: none;
 }
 
 /* UI Overlays */
@@ -91,8 +101,8 @@ canvas {
 }
 
 @keyframes splitGlow {
-    0% { filter: brightness(1); }
-    100% { filter: brightness(1.3); }
+    0% { opacity: 0.72; }
+    100% { opacity: 1; }
 }
 
 .hidden {
@@ -117,6 +127,7 @@ canvas {
     box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
     transform: skewX(-6deg);
     position: relative;
+    touch-action: manipulation;
     animation: cardEntry 0.42s var(--physics-ease) forwards;
 }
 
@@ -198,6 +209,7 @@ button {
     text-transform: uppercase;
     transform: skewX(-6deg);
     position: relative;
+    touch-action: manipulation;
     overflow: hidden;
 }
 
@@ -449,9 +461,7 @@ input[type="text"]:focus {
     gap: 100px;
     pointer-events: none;
     z-index: 200; /* match overlay/base z-index space */
-    background: rgba(26, 15, 31, 0.7);
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
+    background: rgba(26, 15, 31, 0.88);
     padding: 15px 40px;
     border-radius: 8px;
     border: 2px solid var(--border-color);
@@ -527,9 +537,7 @@ input[type="text"]:focus {
     left: 20px;
     font-size: 0.8rem;
     color: #94a3b8;
-    background: rgba(26, 15, 31, 0.85);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
+    background: rgba(26, 15, 31, 0.9);
     padding: 8px 16px;
     border-radius: 8px;
     border: 1px solid var(--border-color);
@@ -704,18 +712,65 @@ input[type="text"]:focus {
 /* Floating Volume Controller */
 #floating-volume {
     position: absolute;
-    top: 20px;
-    left: 20px;
+    top: max(12px, env(safe-area-inset-top, 0px));
+    left: max(12px, env(safe-area-inset-left, 0px));
     display: flex;
     align-items: center;
     gap: 10px;
-    background: rgba(26, 15, 31, 0.8);
+    background: rgba(26, 15, 31, 0.86);
     border: 1.5px solid var(--border-color);
     border-radius: 8px;
-    padding: 8px 14px;
+    padding: 6px 12px;
     z-index: 999; /* Overlay / floating level */
     transform: skewX(-6deg);
-    transition: all 0.3s var(--physics-ease);
+    transition: opacity 0.2s var(--physics-ease), border-color 0.2s var(--physics-ease);
+}
+
+#floating-top-actions {
+    position: absolute;
+    top: max(12px, env(safe-area-inset-top, 0px));
+    right: max(12px, env(safe-area-inset-right, 0px));
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    z-index: 999;
+}
+
+#floating-top-actions button {
+    flex: none;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    border-radius: 8px;
+    background: rgba(26, 15, 31, 0.86);
+    border: 1.5px solid var(--border-color);
+    color: var(--accent);
+    transform: skewX(0);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+#floating-top-actions button:active {
+    transform: scale(0.92);
+    border-color: var(--accent);
+}
+
+#floating-top-actions button i,
+#floating-top-actions button svg {
+    width: 20px;
+    height: 20px;
+    transform: skewX(0);
+}
+
+#btn-fullscreen-toggle[data-fs="off"] .icon-fs-exit {
+    display: none;
+}
+
+#btn-fullscreen-toggle[data-fs="on"] .icon-fs-enter {
+    display: none;
 }
 
 #floating-volume > * {
@@ -1151,110 +1206,197 @@ select:hover, select:focus {
 
 /* Mobile Touch Controls */
 #mobile-controls {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100vw;
-    height: 100dvh;
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
     pointer-events: none;
     z-index: 150; /* Above canvas, below menus */
     display: flex;
     justify-content: space-between;
     align-items: flex-end;
-    padding: 30px;
-}
-
-/* Base button styles */
-.touch-btn {
-    pointer-events: auto;
-    background: rgba(26, 15, 31, 0.4);
-    border: 2px solid rgba(255, 255, 255, 0.2);
-    border-radius: 50%;
-    width: 60px;
-    height: 60px;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    color: rgba(255, 255, 255, 0.7);
-    font-family: var(--font-display);
-    font-size: 1rem;
-    font-weight: bold;
-    backdrop-filter: blur(4px);
-    transition: all 0.1s ease;
-    transform: skewX(0); /* Un-skewed for mobile */
-}
-.touch-btn i {
-    transform: skewX(0);
-}
-.touch-btn:active, .touch-btn.active {
-    background: rgba(255, 204, 0, 0.4);
-    border-color: var(--accent);
-    color: var(--accent);
-    transform: scale(0.9);
-}
-
-/* 8-Way Touch D-Pad Layout (Grid 3x3 Strict) */
-.touch-dpad {
-    display: grid !important;
-    grid-template-columns: repeat(3, 52px) !important;
-    grid-template-rows: repeat(3, 52px) !important;
-    gap: 5px !important;
-    user-select: none;
+    padding:
+        max(12px, env(safe-area-inset-top, 0px))
+        max(20px, calc(env(safe-area-inset-right, 0px) + 12px))
+        max(16px, calc(env(safe-area-inset-bottom, 0px) + 8px))
+        max(20px, calc(env(safe-area-inset-left, 0px) + 12px));
     touch-action: none;
+    -webkit-touch-callout: none;
 }
-.touch-dpad .dpad-btn {
-    width: 52px !important;
-    height: 52px !important;
-    min-width: 52px !important;
-    min-height: 52px !important;
-    border-radius: 12px !important;
-    padding: 0 !important;
-    margin: 0 !important;
+
+/* Left Virtual 8-Way Joystick */
+.touch-joystick-zone {
+    pointer-events: auto;
+    width: clamp(148px, 24vw, 196px);
+    height: clamp(148px, 24vw, 196px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    touch-action: none;
+    -webkit-touch-callout: none;
 }
-.touch-dpad .dpad-btn i, .touch-dpad .dpad-btn svg {
-    width: 22px !important;
-    height: 22px !important;
+
+.touch-joystick {
+    position: relative;
+    width: clamp(124px, 19vw, 156px);
+    height: clamp(124px, 19vw, 156px);
+    border-radius: 50%;
+    background: rgba(26, 15, 31, 0.42);
+    border: 2px solid rgba(255, 255, 255, 0.24);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    touch-action: none;
+    -webkit-touch-callout: none;
 }
-.touch-dpad .dpad-diag {
-    opacity: 0.85;
-    background: rgba(26, 15, 31, 0.25) !important;
-    border-color: rgba(255, 255, 255, 0.15) !important;
+
+.touch-joystick.active {
+    background: rgba(26, 15, 31, 0.56);
+    border-color: rgba(255, 204, 0, 0.55);
 }
-.touch-dpad .dpad-diag i, .touch-dpad .dpad-diag svg {
-    width: 18px !important;
-    height: 18px !important;
-}
-.touch-dpad .dpad-center {
-    width: 52px !important;
-    height: 52px !important;
-    background: rgba(255, 255, 255, 0.03) !important;
-    border: 1.5px dashed rgba(255, 255, 255, 0.1) !important;
-    border-radius: 12px !important;
+
+.joystick-ring {
+    position: absolute;
+    inset: 0;
     pointer-events: none;
 }
 
-/* Actions Layout */
+.joy-ind {
+    position: absolute;
+    width: 10px;
+    height: 10px;
+    border: solid rgba(255, 255, 255, 0.34);
+    border-width: 0 2.5px 2.5px 0;
+    transition: border-color 0.08s ease;
+}
+
+.joy-ind.active {
+    border-color: var(--accent);
+}
+
+.joy-up    { top: 12px; left: 50%; transform: translateX(-50%) rotate(-135deg); }
+.joy-down  { bottom: 12px; left: 50%; transform: translateX(-50%) rotate(45deg); }
+.joy-left  { left: 12px; top: 50%; transform: translateY(-50%) rotate(135deg); }
+.joy-right { right: 12px; top: 50%; transform: translateY(-50%) rotate(-45deg); }
+
+.joystick-knob {
+    width: clamp(50px, 8.2vw, 64px);
+    height: clamp(50px, 8.2vw, 64px);
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.26);
+    border: 2.5px solid rgba(255, 255, 255, 0.55);
+    pointer-events: none;
+    will-change: transform;
+    transform: translate3d(0, 0, 0);
+}
+
+.touch-joystick.active .joystick-knob {
+    background: rgba(255, 204, 0, 0.42);
+    border-color: var(--accent);
+}
+
+/* Right Ergonomic Action Cluster (arc layout around thumb) */
 .touch-actions {
+    position: relative;
+    pointer-events: auto;
+    width: clamp(208px, 33vw, 248px);
+    height: clamp(174px, 38dvh, 214px);
+    touch-action: none;
+    -webkit-touch-callout: none;
+}
+
+/* Base action button styles (zero backdrop-filter for mobile FPS) */
+.touch-btn {
+    position: absolute;
+    pointer-events: auto;
+    flex: none;
+    padding: 0;
+    background: rgba(26, 15, 31, 0.62);
+    border: 2px solid rgba(255, 255, 255, 0.28);
+    border-radius: 50%;
+    width: 58px;
+    height: 58px;
+    min-width: 48px;
+    min-height: 48px;
     display: flex;
-    flex-direction: column;
+    justify-content: center;
     align-items: center;
-    gap: 10px;
-}
-.actions-top, .actions-middle {
-    display: flex;
-    gap: 60px;
+    color: rgba(255, 255, 255, 0.9);
+    font-family: var(--font-display);
+    font-size: 0.85rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    transition: transform 0.08s ease, background-color 0.08s ease, border-color 0.08s ease;
+    transform: skewX(0);
+    touch-action: none;
+    -webkit-touch-callout: none;
 }
 
-/* Specific colors */
-.action-atk-a { border-color: rgba(255, 0, 85, 0.3); color: rgba(255, 0, 85, 0.8); }
-.action-atk-b { border-color: rgba(0, 204, 255, 0.3); color: rgba(0, 204, 255, 0.8); }
-.action-jump  { border-color: rgba(0, 255, 0, 0.3); color: rgba(0, 255, 0, 0.8); }
-.action-grab  { border-color: rgba(255, 204, 0, 0.3); color: rgba(255, 204, 0, 0.8); }
+.touch-btn:hover {
+    box-shadow: none;
+}
 
-.action-atk-a:active, .action-atk-a.active { background: rgba(255, 0, 85, 0.4); border-color: var(--p2-red); color: white; }
-.action-atk-b:active, .action-atk-b.active { background: rgba(0, 204, 255, 0.4); border-color: var(--p1-blue); color: white; }
-.action-jump:active,  .action-jump.active  { background: rgba(0, 255, 0, 0.4); border-color: var(--energy-green); color: white; }
-.action-grab:active,  .action-grab.active  { background: rgba(255, 204, 0, 0.4); border-color: var(--accent); color: white; }
+.touch-btn:active, .touch-btn.active {
+    background: rgba(255, 204, 0, 0.48);
+    border-color: var(--accent);
+    color: #ffffff;
+    transform: scale(0.92);
+}
+
+/* Thumb-arc coordinates inside .touch-actions */
+.action-atk-a {
+    width: clamp(64px, 10.2vw, 76px);
+    height: clamp(64px, 10.2vw, 76px);
+    right: 6px;
+    bottom: 68px;
+    font-size: 1rem;
+    border-color: rgba(255, 0, 85, 0.58);
+    color: #ff6b98;
+}
+
+.action-jump {
+    width: clamp(60px, 9.6vw, 72px);
+    height: clamp(60px, 9.6vw, 72px);
+    right: 84px;
+    bottom: 4px;
+    font-size: 0.92rem;
+    border-color: rgba(0, 255, 0, 0.52);
+    color: #6ee7b7;
+}
+
+.action-atk-b {
+    width: clamp(54px, 8.6vw, 64px);
+    height: clamp(54px, 8.6vw, 64px);
+    right: 84px;
+    bottom: 102px;
+    border-color: rgba(0, 204, 255, 0.55);
+    color: #67e8f9;
+}
+
+.action-shield {
+    width: clamp(52px, 8.2vw, 60px);
+    height: clamp(52px, 8.2vw, 60px);
+    right: 6px;
+    bottom: 0;
+    border-color: rgba(226, 232, 240, 0.45);
+    color: #e2e8f0;
+}
+
+.action-grab {
+    width: clamp(48px, 7.6vw, 56px);
+    height: clamp(48px, 7.6vw, 56px);
+    right: 150px;
+    bottom: 72px;
+    font-size: 0.78rem;
+    border-color: rgba(255, 204, 0, 0.55);
+    color: #fde047;
+}
+
+.action-atk-a:active, .action-atk-a.active { background: rgba(255, 0, 85, 0.58); border-color: var(--p2-red); color: #ffffff; }
+.action-atk-b:active, .action-atk-b.active { background: rgba(0, 204, 255, 0.55); border-color: var(--p1-blue); color: #ffffff; }
+.action-jump:active,  .action-jump.active  { background: rgba(0, 255, 0, 0.45); border-color: var(--energy-green); color: #ffffff; }
+.action-shield:active, .action-shield.active { background: rgba(226, 232, 240, 0.42); border-color: #ffffff; color: #ffffff; }
+.action-grab:active,  .action-grab.active  { background: rgba(255, 204, 0, 0.55); border-color: var(--accent); color: #1a0f1f; }
 
 /* Hide touch controls on desktop pointer devices */
 @media (pointer: fine) {
@@ -1268,21 +1410,35 @@ select:hover, select:focus {
     #game-controls-overlay {
         display: none !important;
     }
+
+    /* Eliminate expensive live backdrop blur on mobile GPUs */
+    .overlay {
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+        background: rgba(20, 11, 25, 0.94);
+    }
+
+    button {
+        min-height: 44px;
+        min-width: 44px;
+    }
 }
 
 /* Rotation Prompt & Extreme Responsiveness */
 @media (max-width: 900px), (max-height: 500px) {
     .overlay {
         justify-content: flex-start;
-        padding-top: 15px;
-        padding-bottom: 25px;
+        padding-top: max(15px, env(safe-area-inset-top, 0px));
+        padding-bottom: max(25px, env(safe-area-inset-bottom, 0px));
+        padding-left: max(10px, env(safe-area-inset-left, 0px));
+        padding-right: max(10px, env(safe-area-inset-right, 0px));
     }
 
     /* Responsive UI Scaling */
     .menu-card {
         padding: 15px 20px;
         transform: skewX(0); /* Remove skewing on small screens for better readability */
-        max-height: 90vh;
+        max-height: 90dvh;
         overflow-y: auto;
         margin: auto 0;
     }
@@ -1295,13 +1451,13 @@ select:hover, select:focus {
     button span, button i, button svg, .char-avatar, .char-name, .char-class {
         transform: skewX(0);
     }
-    
+
     h1 { font-size: 1.6rem; margin-bottom: 5px; }
     h2 { font-size: 1.2rem; }
     .menu-card p { font-size: 0.8rem; margin-bottom: 10px !important; }
     .btn-group { gap: 8px; }
     .btn-group button { padding: 10px 16px; font-size: 0.9rem; }
-    
+
     /* Grids compaction */
     .name-grid {
         grid-template-columns: repeat(3, 1fr);
@@ -1318,28 +1474,29 @@ select:hover, select:focus {
         width: 140px !important;
         padding: 8px !important;
     }
-    
+
     /* CSS Menu (Character Select) Layout */
     .menu-css-container {
-        flex-direction: column;
+        grid-template-columns: 1fr;
         overflow-y: auto;
-        justify-content: flex-start;
-        padding: 20px;
-        gap: 15px;
+        padding: 14px;
+        gap: 14px;
     }
     .menu-css-main, .menu-css-sidebar {
         width: 100%;
         max-height: none;
+        border-left: none;
+        padding-left: 0;
     }
-    
+
     /* HUD Scaling & Repositioning for Mobile */
     #game-hud {
         gap: 20px;
-        top: 8px;
+        top: max(8px, env(safe-area-inset-top, 0px));
         bottom: auto;
         padding: 4px 14px;
         transform: translateX(-50%) skewX(0);
-        background: rgba(18, 10, 22, 0.75);
+        background: rgba(18, 10, 22, 0.85);
         border-width: 1px;
     }
     .hud-player { transform: skewX(0); }
@@ -1348,14 +1505,28 @@ select:hover, select:focus {
     .stock-dot { width: 8px; height: 8px; }
 }
 
-/* Rotation Request - only show on portrait mobile */
-@media (orientation: portrait) and (max-width: 768px) {
-    #mobile-rotation-prompt {
-        display: flex !important;
-        opacity: 1 !important;
-        pointer-events: auto !important;
-        transform: scale(1) translateY(0) !important;
-        background: rgba(10, 5, 12, 0.98);
-        z-index: 9999;
+@media (max-height: 430px) {
+    .touch-joystick-zone {
+        width: 138px;
+        height: 138px;
     }
+    .touch-joystick {
+        width: 118px;
+        height: 118px;
+    }
+    .touch-actions {
+        height: 162px;
+        width: 208px;
+    }
+    .action-atk-a { bottom: 60px; right: 4px; }
+    .action-atk-b { bottom: 96px; right: 78px; }
+    .action-grab  { bottom: 64px; right: 144px; }
+    .action-jump  { bottom: 2px; right: 78px; }
+    .action-shield { bottom: 0; right: 4px; }
+}
+
+/* Rotation Request - visibility managed cleanly by JS (.hidden) to avoid interrupting active play or virtual keyboards */
+#mobile-rotation-prompt {
+    background: rgba(10, 5, 12, 0.96);
+    z-index: 9999;
 }

@@ -1,9 +1,9 @@
-# Notas en Desarrollo - Objetivo 1.0.1
+# Notas en Desarrollo - Objetivo 1.0.2
 
-**Estado:** En desarrollo (`1.0.1-dev.0`)
+**Estado:** En desarrollo (`1.0.2-dev.0`)
 **Inicio del ciclo:** 2026-12-18
 **Última actualización:** 2026-12-18
-**Lanzamiento público previo:** `1.0.0`
+**Lanzamiento público previo:** `1.0.1`
 
 > Este archivo acumula de forma consolidada todos los cambios hasta el lanzamiento final. Al publicar, se congela como `notas-del-parche/finales/<version>.md` y la sección interna se excluye del afiche promocional Typst.
 

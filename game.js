@@ -815,15 +815,19 @@ class SmashGame {
     }
 
     resize() {
-        this.canvas.width = window.innerWidth;
-        this.canvas.height = window.innerHeight;
+        const w = Math.max(1, window.innerWidth);
+        const h = Math.max(1, window.innerHeight);
+        if (this.canvas.width !== w || this.canvas.height !== h) {
+            this.canvas.width = w;
+            this.canvas.height = h;
+        }
 
         const scaleX = this.canvas.width / V_WIDTH;
         const scaleY = this.canvas.height / V_HEIGHT;
         this.scale = Math.min(scaleX, scaleY);
 
         if (this.renderer25d) {
-            this.renderer25d.resize(window.innerWidth, window.innerHeight);
+            this.renderer25d.resize(w, h);
         }
     }
 
@@ -1055,20 +1059,27 @@ class SmashGame {
         document.getElementById('game-hud').classList.remove('hidden');
 
         // Show mobile touch controls if running on a touch device / mobile screen
+        const isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0) || (window.innerWidth <= 900);
         const mobileControls = document.getElementById('mobile-controls');
         if (mobileControls) {
-            const isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0) || (window.innerWidth <= 900);
             if (isTouchDevice) {
                 mobileControls.classList.remove('hidden');
             } else {
                 mobileControls.classList.add('hidden');
             }
         }
+        const mobilePauseBtn = document.getElementById('btn-mobile-pause');
+        if (mobilePauseBtn) {
+            if (isTouchDevice && mode !== 'vs_online') {
+                mobilePauseBtn.classList.remove('hidden');
+            } else {
+                mobilePauseBtn.classList.add('hidden');
+            }
+        }
 
         // Update controls overlay text (Hide completely on touch/mobile devices to avoid cluttering touch D-Pad)
         const ctrlOverlay = document.getElementById('game-controls-overlay');
         const ctrlText = document.getElementById('game-controls-text');
-        const isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0) || (window.innerWidth <= 900);
 
         if (ctrlOverlay) {
             if (isTouchDevice) {
@@ -1119,6 +1130,7 @@ class SmashGame {
         this.running = true;
         this.accumulator = 0;
         this.lastTime = performance.now();
+        if (typeof requestScreenWakeLock === 'function') requestScreenWakeLock();
         requestAnimationFrame((t) => this.loop(t));
     }
 
@@ -1224,9 +1236,10 @@ class SmashGame {
         let elapsed = timestamp - this.lastTime;
         this.lastTime = timestamp;
 
-        // Cap elapsed time to prevent spiral of death if tab was inactive
-        if (elapsed > 1000) {
-            elapsed = 1000;
+        // Cap elapsed time to prevent spiral of death on low-FPS devices or inactive tabs
+        const maxElapsed = document.hidden ? 1000 : 100;
+        if (elapsed > maxElapsed) {
+            elapsed = maxElapsed;
         }
 
         // Count down slow motion in real-time
@@ -1242,9 +1255,16 @@ class SmashGame {
         const dt = 1000 / 60; // 60 FPS physics updates
         const effectiveDt = this.slowMoActive ? dt * 4 : dt; // 4x slower physics update in slow-mo
 
-        while (this.accumulator >= effectiveDt) {
+        const maxSteps = document.hidden ? 8 : 3;
+        if (this.accumulator > effectiveDt * maxSteps) {
+            this.accumulator = effectiveDt * maxSteps;
+        }
+
+        let steps = 0;
+        while (this.accumulator >= effectiveDt && steps < maxSteps) {
             this.update();
             this.accumulator -= effectiveDt;
+            steps++;
         }
 
         this.render();
@@ -2838,6 +2858,9 @@ class SmashGame {
         document.getElementById('game-hud').classList.add('hidden');
         const mobileControls = document.getElementById('mobile-controls');
         if (mobileControls) mobileControls.classList.add('hidden');
+        const mobilePauseBtn = document.getElementById('btn-mobile-pause');
+        if (mobilePauseBtn) mobilePauseBtn.classList.add('hidden');
+        if (typeof releaseScreenWakeLock === 'function') releaseScreenWakeLock();
         const timerEl = document.getElementById('game-timer');
         if (timerEl) timerEl.classList.add('hidden');
 
@@ -3581,9 +3604,7 @@ class SmashGame {
                 this.ctx.lineWidth = 1;
                 this.ctx.strokeRect(barX - 0.5, barY - 0.5, barW + 1, barH + 1);
 
-                // Add a small shining white spark/glow at 100% readiness
-                this.ctx.shadowColor = '#ffffff';
-                this.ctx.shadowBlur = 4;
+                // Add a crisp white highlight border at 100% readiness (zero shadowBlur for FPS)
                 this.ctx.fillStyle = '#ffffff';
                 this.ctx.fillRect(barX, barY, barW, barH);
             }

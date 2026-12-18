@@ -452,6 +452,7 @@ function initCSSListeners() {
             playSynthSound('jump');
 
             if (gameEngine.mode === 'vs_online') {
+                selectedCharLocal = char;
                 if (isReadyLocal) {
                     isReadyLocal = false;
                     const btn = document.getElementById('btn-css-ready');
@@ -1228,6 +1229,13 @@ function handleReceivedData(data, senderConn) {
             gameEngine.updateInterval = null;
         }
         document.getElementById('game-hud').classList.add('hidden');
+        const mobileControls = document.getElementById('mobile-controls');
+        if (mobileControls) mobileControls.classList.add('hidden');
+        const mobilePauseBtn = document.getElementById('btn-mobile-pause');
+        if (mobilePauseBtn) mobilePauseBtn.classList.add('hidden');
+        if (typeof releaseScreenWakeLock === 'function') releaseScreenWakeLock();
+        const timerEl = document.getElementById('game-timer');
+        if (timerEl) timerEl.classList.add('hidden');
 
         const pauseWinnerEl = document.getElementById('pause-winner');
         pauseWinnerEl.textContent = data.winner === "Empate" ? "¡EMPATE!" : `¡GANADOR: ${data.winner}!`;
@@ -1266,6 +1274,7 @@ function handleReceivedData(data, senderConn) {
             btn.classList.add('primary');
         }
 
+        if (typeof releaseScreenWakeLock === 'function') releaseScreenWakeLock();
         document.getElementById('game-hud').classList.add('hidden');
         const timerEl = document.getElementById('game-timer');
         if (timerEl) timerEl.classList.add('hidden');
@@ -1569,7 +1578,8 @@ function overrideGameLoopForP2P() {
                 inputs.jump !== lastSentInputs.jump ||
                 inputs.attackA !== lastSentInputs.attackA ||
                 inputs.attackB !== lastSentInputs.attackB ||
-                inputs.shield !== lastSentInputs.shield;
+                inputs.shield !== lastSentInputs.shield ||
+                inputs.grab !== lastSentInputs.grab;
 
             if (inputsChanged && connection && connection.open) {
                 lastSentInputs = { ...inputs };
@@ -1599,7 +1609,7 @@ function overrideGameLoopForP2P() {
 const DYNAMIC_ENTITIES_SCHEMA = {
     projectiles: {
         arrayName: 'projectiles',
-        properties: ['x', 'y', 'w', 'h', 'type']
+        properties: ['x', 'y', 'w', 'h', 'type', 'vx', 'vy', 'attackerId', 'life', 'explosionRadius']
     },
     items: {
         arrayName: 'items',
@@ -1650,6 +1660,7 @@ function packSchemaEntities() {
                 // Pack values in order of properties (Tuples instead of objects to save bandwidth)
                 return config.properties.map(prop => {
                     const val = item[prop];
+                    if (val === undefined) return null;
                     // Quantization: round floating numbers to 1 decimal place to save characters in JSON payload
                     return typeof val === 'number' ? Math.round(val * 10) / 10 : val;
                 });
@@ -1896,6 +1907,17 @@ document.getElementById('btn-options-menu').addEventListener('click', () => {
     if (typeof playMenuMusic === 'function') playMenuMusic();
     renderOptionsKeys();
 
+    // Populate graphics mode setting
+    const graphicsSel = document.getElementById('graphics-mode-select');
+    if (graphicsSel) {
+        let savedMode = 'auto';
+        try {
+            const parsed = JSON.parse(localStorage.getItem('smashturbanda_settings') || '{}');
+            if (parsed.graphicsMode) savedMode = parsed.graphicsMode;
+        } catch (e) {}
+        graphicsSel.value = savedMode;
+    }
+
     // Populate TURN settings
     document.getElementById('input-turn-url').value = localStorage.getItem('smashturbanda_turn_url') || '';
     document.getElementById('input-turn-username').value = localStorage.getItem('smashturbanda_turn_username') || '';
@@ -1915,6 +1937,8 @@ document.getElementById('slider-music').addEventListener('input', (e) => {
 });
 
 document.getElementById('btn-options-save').addEventListener('click', () => {
+    const graphicsSel = document.getElementById('graphics-mode-select');
+    const selectedGraphicsMode = graphicsSel ? graphicsSel.value : 'auto';
     // Save settings to LocalStorage
     try {
         localStorage.setItem('smashturbanda_settings', JSON.stringify({
@@ -1922,7 +1946,8 @@ document.getElementById('btn-options-save').addEventListener('click', () => {
             gamepadBindings: gamepadBindings,
             masterVolume: masterVolume,
             musicVolume: musicVolume,
-            sfxVolume: sfxVolume
+            sfxVolume: sfxVolume,
+            graphicsMode: selectedGraphicsMode
         }));
 
         // Save TURN settings
@@ -1932,6 +1957,13 @@ document.getElementById('btn-options-save').addEventListener('click', () => {
     } catch (e) {
         console.warn("Could not save settings locally", e);
     }
+    if (gameEngine && gameEngine.renderer25d && typeof gameEngine.renderer25d.setGraphicsMode === 'function') {
+        const hadRenderer = !!gameEngine.renderer25d.renderer;
+        gameEngine.renderer25d.setGraphicsMode(selectedGraphicsMode);
+        if (!hadRenderer && selectedGraphicsMode !== '2d') {
+            showToast('Recarga la página para activar el modo 2.5D.');
+        }
+    }
     document.getElementById('menu-options').classList.add('hidden');
     document.getElementById('menu-main').classList.remove('hidden');
 });
@@ -1940,8 +1972,12 @@ document.getElementById('btn-options-save').addEventListener('click', () => {
 document.getElementById('btn-pause-resume').addEventListener('click', () => {
     document.getElementById('menu-pause').classList.add('hidden');
     gameEngine.running = true;
+    const isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0) || (window.innerWidth <= 900);
     const ctrlOverlay = document.getElementById('game-controls-overlay');
-    if (ctrlOverlay) ctrlOverlay.classList.remove('hidden');
+    if (ctrlOverlay && !isTouchDevice) ctrlOverlay.classList.remove('hidden');
+    const mobilePauseBtn = document.getElementById('btn-mobile-pause');
+    if (mobilePauseBtn && isTouchDevice && gameEngine.mode !== 'vs_online') mobilePauseBtn.classList.remove('hidden');
+    if (typeof requestScreenWakeLock === 'function') requestScreenWakeLock();
     gameEngine.loop();
 });
 
@@ -2010,6 +2046,9 @@ document.getElementById('btn-pause-lobby').addEventListener('click', () => {
     document.getElementById('game-hud').classList.add('hidden');
     const mobileControls = document.getElementById('mobile-controls');
     if (mobileControls) mobileControls.classList.add('hidden');
+    const mobilePauseBtn = document.getElementById('btn-mobile-pause');
+    if (mobilePauseBtn) mobilePauseBtn.classList.add('hidden');
+    if (typeof releaseScreenWakeLock === 'function') releaseScreenWakeLock();
     const timerEl = document.getElementById('game-timer');
     if (timerEl) timerEl.classList.add('hidden');
     document.getElementById('menu-pause').classList.add('hidden');
@@ -2023,12 +2062,31 @@ window.addEventListener('keydown', (e) => {
         gameEngine.running = false;
         const ctrlOverlay = document.getElementById('game-controls-overlay');
         if (ctrlOverlay) ctrlOverlay.classList.add('hidden');
+        if (typeof releaseScreenWakeLock === 'function') releaseScreenWakeLock();
         document.getElementById('pause-winner').textContent = "";
         document.getElementById('pause-title').textContent = "PAUSA";
         document.getElementById('btn-pause-resume').classList.remove('hidden');
         document.getElementById('menu-pause').classList.remove('hidden');
+        const mobilePauseBtn = document.getElementById('btn-mobile-pause');
+        if (mobilePauseBtn) mobilePauseBtn.classList.add('hidden');
     }
 });
+
+const mobilePauseBtnEl = document.getElementById('btn-mobile-pause');
+if (mobilePauseBtnEl) {
+    mobilePauseBtnEl.addEventListener('click', () => {
+        if (!gameEngine.running || gameEngine.mode === 'vs_online') return;
+        gameEngine.running = false;
+        const ctrlOverlay = document.getElementById('game-controls-overlay');
+        if (ctrlOverlay) ctrlOverlay.classList.add('hidden');
+        if (typeof releaseScreenWakeLock === 'function') releaseScreenWakeLock();
+        document.getElementById('pause-winner').textContent = "";
+        document.getElementById('pause-title').textContent = "PAUSA";
+        document.getElementById('btn-pause-resume').classList.remove('hidden');
+        document.getElementById('menu-pause').classList.remove('hidden');
+        mobilePauseBtnEl.classList.add('hidden');
+    });
+}
 
 // Render custom keyboard settings grid
 function renderOptionsKeys() {
@@ -2314,8 +2372,8 @@ function debugConnection(conn, label) {
         }
     });
 
-    conn.on('data', (data) => {
-        console.log(`[DEBUG - ${label}] Data packet received of type: ${data.type || typeof data}`);
+    conn.on('data', () => {
+        // Avoid logging every 30Hz P2P packet in production/mobile browsers.
     });
 
     conn.on('close', () => {

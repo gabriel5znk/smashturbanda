@@ -3,12 +3,12 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
     <title>Smashturbanda - Platform Fighter P2P</title>
-    <link rel="stylesheet" href="styles.css?v=1.0.0">
+    <link rel="stylesheet" href="styles.css?v=1.0.1">
     <!-- Load PeerJS securely -->
     <script src="https://unpkg.com/peerjs@1.4.7/dist/peerjs.min.js"></script>
     <!-- Load Lucide Icons securely -->
@@ -17,12 +17,21 @@
 
 <body>
     <div id="game-container">
-        <!-- Floating Volume Control in top-right corner -->
+        <!-- Floating Volume Control in top-left corner -->
         <div id="floating-volume">
-            <button id="btn-volume-toggle" title="Mutear/Desmutear"><i data-lucide="volume-2"></i></button>
+            <button id="btn-volume-toggle" type="button" title="Mutear/Desmutear" aria-label="Mutear o desmutear"><i data-lucide="volume-2" aria-hidden="true"></i></button>
             <div class="volume-slider-container">
-                <input type="range" id="volume-range-floating" min="0" max="1" step="0.05" value="0.5">
+                <input type="range" id="volume-range-floating" min="0" max="1" step="0.05" value="0.5" aria-label="Volumen general">
             </div>
+        </div>
+
+        <!-- Floating Compact Actions (top-right corner: fullscreen + mobile pause) -->
+        <div id="floating-top-actions">
+            <button id="btn-fullscreen-toggle" type="button" data-fs="off" title="Pantalla completa" aria-label="Activar pantalla completa">
+                <i data-lucide="maximize-2" class="icon-fs-enter" aria-hidden="true"></i>
+                <i data-lucide="minimize-2" class="icon-fs-exit" aria-hidden="true"></i>
+            </button>
+            <button id="btn-mobile-pause" type="button" class="hidden" title="Pausar" aria-label="Pausar partida"><i data-lucide="pause" aria-hidden="true"></i></button>
         </div>
 
         <!-- Main Canvas -->
@@ -30,7 +39,7 @@
 
         <!-- Game Timer -->
         <div id="game-timer" class="hidden"
-            style="position: absolute; top: 20px; left: 50%; transform: translateX(-50%); font-size: 2rem; font-weight: 800; color: #ffffff; background: rgba(11, 12, 16, 0.6); backdrop-filter: blur(8px); padding: 5px 20px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.05); z-index: 5; pointer-events: none; font-family: 'Outfit', sans-serif;">
+            style="position: absolute; top: 20px; left: 50%; transform: translateX(-50%); font-size: 2rem; font-weight: 800; color: #ffffff; background: rgba(11, 12, 16, 0.78); padding: 5px 20px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.08); z-index: 5; pointer-events: none; font-family: 'Outfit', sans-serif;">
             99:99
         </div>
 
@@ -55,43 +64,42 @@
 
         <!-- Mobile Touch Controls -->
         <div id="mobile-controls" class="hidden">
-            <!-- Left D-Pad (8-Way Directional Grid for Movement & Aiming) -->
-            <div class="touch-dpad">
-                <button class="touch-btn dpad-btn dpad-diag" data-key="up,left" style="grid-area: 1 / 1;"><i data-lucide="arrow-up-left"></i></button>
-                <button class="touch-btn dpad-btn" data-key="up" style="grid-area: 1 / 2;"><i data-lucide="chevron-up"></i></button>
-                <button class="touch-btn dpad-btn dpad-diag" data-key="up,right" style="grid-area: 1 / 3;"><i data-lucide="arrow-up-right"></i></button>
-
-                <button class="touch-btn dpad-btn" data-key="left" style="grid-area: 2 / 1;"><i data-lucide="chevron-left"></i></button>
-                <div class="dpad-center" style="grid-area: 2 / 2;"></div>
-                <button class="touch-btn dpad-btn" data-key="right" style="grid-area: 2 / 3;"><i data-lucide="chevron-right"></i></button>
-
-                <button class="touch-btn dpad-btn dpad-diag" data-key="down,left" style="grid-area: 3 / 1;"><i data-lucide="arrow-down-left"></i></button>
-                <button class="touch-btn dpad-btn" data-key="down" style="grid-area: 3 / 2;"><i data-lucide="chevron-down"></i></button>
-                <button class="touch-btn dpad-btn dpad-diag" data-key="down,right" style="grid-area: 3 / 3;"><i data-lucide="arrow-down-right"></i></button>
+            <!-- Left Virtual 8-Way Joystick -->
+            <div class="touch-joystick-zone">
+                <div class="touch-joystick" id="touch-joystick" role="application" aria-label="Control de dirección">
+                    <div class="joystick-ring">
+                        <span class="joy-ind joy-up" data-dir="up"></span>
+                        <span class="joy-ind joy-down" data-dir="down"></span>
+                        <span class="joy-ind joy-left" data-dir="left"></span>
+                        <span class="joy-ind joy-right" data-dir="right"></span>
+                    </div>
+                    <div class="joystick-knob" id="joystick-knob"></div>
+                </div>
             </div>
-            <!-- Right Action Buttons -->
-            <div class="touch-actions">
-                <div class="actions-top">
-                    <button class="touch-btn action-grab" data-key="grab">OBJ</button>
-                    <button class="touch-btn action-atk-b" data-key="attackB">ESP</button>
-                </div>
-                <div class="actions-middle">
-                    <button class="touch-btn action-atk-a" data-key="attackA">ATK</button>
-                    <button class="touch-btn action-shield" data-key="shield">ESC</button>
-                </div>
-                <button class="touch-btn action-jump" data-key="jump">SLT</button>
+            <!-- Right Ergonomic Action Cluster -->
+            <div class="touch-actions" id="touch-actions">
+                <button type="button" class="touch-btn action-grab" data-key="grab" aria-label="Objeto o agarre">OBJ</button>
+                <button type="button" class="touch-btn action-atk-b" data-key="attackB" aria-label="Ataque especial">ESP</button>
+                <button type="button" class="touch-btn action-shield" data-key="shield" aria-label="Escudo">ESC</button>
+                <button type="button" class="touch-btn action-jump" data-key="jump" aria-label="Saltar">SLT</button>
+                <button type="button" class="touch-btn action-atk-a" data-key="attackA" aria-label="Ataque normal">ATK</button>
             </div>
         </div>
 
         <!-- Mobile Rotation Prompt -->
-        <div id="mobile-rotation-prompt" class="overlay">
+        <div id="mobile-rotation-prompt" class="overlay hidden">
             <div class="menu-card" style="display: flex; flex-direction: column; align-items: center; justify-content: center; transform: skewX(0); max-width: 90%;">
-                <i data-lucide="smartphone" style="font-size: 4rem; margin-bottom: 20px; color: var(--accent); transform: skewX(0); width: 64px; height: 64px;"></i>
+                <i data-lucide="smartphone" aria-hidden="true" style="font-size: 4rem; margin-bottom: 20px; color: var(--accent); transform: skewX(0); width: 64px; height: 64px;"></i>
                 <h2 style="text-align: center; margin-bottom: 15px; border: none; padding: 0;">Gira tu teléfono</h2>
                 <p style="color: #94a3b8; margin-bottom: 25px;">Smashturbanda se juega mejor en horizontal (apaisado).</p>
-                <button id="btn-force-landscape" class="primary" style="transform: skewX(0); width: 100%;">
-                    Jugar en Pantalla Completa
-                </button>
+                <div class="btn-group" style="margin-top: 0;">
+                    <button type="button" id="btn-force-landscape" class="primary" style="transform: skewX(0); width: 100%;">
+                        Jugar en Pantalla Completa
+                    </button>
+                    <button type="button" id="btn-dismiss-rotation" style="transform: skewX(0); width: 100%;">
+                        Continuar así
+                    </button>
+                </div>
             </div>
         </div>
 
@@ -116,7 +124,7 @@
             </div>
             <div
                 style="position: absolute; bottom: 15px; right: 20px; font-size: 0.85rem; color: #64748b; font-family: 'Outfit', sans-serif; pointer-events: none;">
-                v1.0.0</div>
+                v1.0.1</div>
         </div>
 
         <!-- OVERLAY: Character & Stage Selection (CSS) -->
@@ -517,6 +525,15 @@
                     <label for="slider-sfx">Efectos (SFX):</label>
                     <input type="range" id="slider-sfx" min="0" max="1" step="0.05" value="0.5">
                 </div>
+                <div class="volume-row" style="margin-top: 12px;">
+                    <label for="graphics-mode-select">Gráficos:</label>
+                    <select id="graphics-mode-select" style="flex: 1;">
+                        <option value="auto">Automático (2.5D Ligero en móvil)</option>
+                        <option value="25d_lite">2.5D Ligero (Móvil / Gama baja)</option>
+                        <option value="25d_high">2.5D Alto (Escritorio)</option>
+                        <option value="2d">2D Clásico (Máx. FPS)</option>
+                    </select>
+                </div>
             </div>
 
             <h3 style="margin-top: 15px;">Servidor TURN (Para Multijugador)</h3>
@@ -587,13 +604,13 @@
 
     <!-- Scripts -->
     <script src="vendor/three.min.js?v=0.147.0"></script>
-    <script src="audio.js?v=1.0.0"></script>
-    <script src="input.js?v=1.0.0"></script>
-    <script src="physics.js?v=1.0.0"></script>
-    <script src="damageConfig.js?v=1.0.0"></script>
-    <script src="renderer25d.js?v=1.0.0"></script>
-    <script src="game.js?v=1.0.0"></script>
-    <script src="multiplayer.js?v=1.0.0"></script>
+    <script src="audio.js?v=1.0.1"></script>
+    <script src="input.js?v=1.0.1"></script>
+    <script src="physics.js?v=1.0.1"></script>
+    <script src="damageConfig.js?v=1.0.1"></script>
+    <script src="renderer25d.js?v=1.0.1"></script>
+    <script src="game.js?v=1.0.1"></script>
+    <script src="multiplayer.js?v=1.0.1"></script>
     <script>
         document.addEventListener('DOMContentLoaded', () => {
             lucide.createIcons();

@@ -10,6 +10,7 @@
     const PLAYER_COLORS = ['#00ccff', '#ff0055', '#ffcc00', '#00ff00'];
     const INK_COLOR = 0x120b18; // Off-black per design.md
     const MAX_PARTICLES = 150;
+    const MAX_PARTICLES_MOBILE = 24;
     const MAX_SHOCKWAVES = 20;
     const MAX_SLASHES = 16;
     const MAX_GHOSTS = 18;
@@ -143,6 +144,21 @@
             const tex = new THREE.CanvasTexture(c);
             tex.userData.sharedTex = true;
             return tex;
+        }
+
+        spriteMat(key, tex, colorHex, opacity = 1) {
+            const mKey = `spr_${key}_${colorHex}_${opacity}`;
+            if (this.materials.has(mKey)) return this.materials.get(mKey);
+            const mat = new THREE.SpriteMaterial({
+                map: tex,
+                color: colorHex,
+                transparent: true,
+                opacity,
+                depthWrite: false
+            });
+            mat.userData.sharedMat = true;
+            this.materials.set(mKey, mat);
+            return mat;
         }
 
         toonMat(hex, opts = {}) {
@@ -381,13 +397,15 @@
             return tex;
         }
 
-        getSkyTexture(stageKey) {
-            const key = `sky_${stageKey}`;
+        getSkyTexture(stageKey, isLite = false) {
+            const key = `sky_${stageKey}_${isLite ? 'l' : 'h'}`;
             if (this.textures.has(key)) return this.textures.get(key);
+            const cw = isLite ? 512 : 1024;
+            const ch = isLite ? 256 : 512;
             const c = document.createElement('canvas');
-            c.width = 1024; c.height = 512;
+            c.width = cw; c.height = ch;
             const g = c.getContext('2d');
-            const grad = g.createLinearGradient(0, 0, 0, 512);
+            const grad = g.createLinearGradient(0, 0, 0, ch);
 
             const palettes = {
                 battlefield: ['#100a24', '#26184c', '#5b2a6e', '#d97757', '#26163a'],
@@ -407,29 +425,29 @@
             grad.addColorStop(0.82, pal[3]);
             grad.addColorStop(1, pal[4]);
             g.fillStyle = grad;
-            g.fillRect(0, 0, 1024, 512);
+            g.fillRect(0, 0, cw, ch);
 
             // Soft subtle horizon warmth (avoid harsh glaring spotlight behind fighters)
             if (stageKey === 'battlefield' || stageKey === 'temple' || stageKey === 'pyramid' || stageKey === 'islands' || stageKey === 'zeppelin') {
-                const sunY = stageKey === 'islands' || stageKey === 'zeppelin' ? 245 : 325;
-                const sunR = stageKey === 'pyramid' ? 110 : 85;
-                const sg = g.createRadialGradient(512, sunY, 16, 512, sunY, sunR * 2.2);
+                const sunY = (stageKey === 'islands' || stageKey === 'zeppelin' ? 245 : 325) * (ch / 512);
+                const sunR = (stageKey === 'pyramid' ? 110 : 85) * (cw / 1024);
+                const sg = g.createRadialGradient(cw * 0.5, sunY, 16 * (cw / 1024), cw * 0.5, sunY, sunR * 2.2);
                 sg.addColorStop(0, 'rgba(255, 240, 210, 0.34)');
                 sg.addColorStop(0.38, 'rgba(255, 198, 120, 0.16)');
                 sg.addColorStop(1, 'rgba(255, 160, 80, 0)');
                 g.fillStyle = sg;
-                g.fillRect(0, 0, 1024, 512);
+                g.fillRect(0, 0, cw, ch);
             }
 
             // Crisp stars for dark / cosmic skies
             if (stageKey === 'battlefield' || stageKey === 'destination' || stageKey === 'castle' || stageKey === 'volcano') {
-                const count = stageKey === 'destination' ? 240 : 110;
+                const count = Math.round((stageKey === 'destination' ? 240 : 110) * (isLite ? 0.5 : 1));
                 let seed = stageKey.length * 1337;
                 const rand = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
                 for (let i = 0; i < count; i++) {
-                    const x = rand() * 1024;
-                    const y = rand() * 340;
-                    const r = rand() * 1.9 + 0.6;
+                    const x = rand() * cw;
+                    const y = rand() * (340 * (ch / 512));
+                    const r = (rand() * 1.9 + 0.6) * (cw / 1024);
                     g.fillStyle = rand() > 0.8 ? 'rgba(0,204,255,0.85)' : `rgba(255,255,255,${0.4 + rand() * 0.58})`;
                     g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
                 }
@@ -548,6 +566,21 @@
             this.overlayCanvas = overlayCanvas;
             this.overlayCtx = overlayCanvas.getContext('2d');
             this.reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            this.isMobile = (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ||
+                ((navigator.maxTouchPoints > 0) && Math.min(window.screen.width || 9999, window.screen.height || 9999) <= 900);
+            this.graphicsMode = this.readSavedGraphicsMode();
+            this.resolvedMode = this.resolveGraphicsMode(this.graphicsMode);
+            this.isLite = (this.resolvedMode === '25d_lite');
+            this._lastW = 0;
+            this._lastH = 0;
+            this._lastEffectivePR = 0;
+            this.canvas3d = null;
+            this.renderer = null;
+
+            if (this.resolvedMode === '2d') {
+                this.enabled = false;
+                return;
+            }
 
             if (typeof THREE === 'undefined') {
                 console.warn('SmashRenderer25D: THREE not loaded, falling back to 2D canvas.');
@@ -558,7 +591,7 @@
                 this.canvas3d = document.createElement('canvas');
                 this.canvas3d.id = 'game-canvas-3d';
                 this.canvas3d.setAttribute('aria-hidden', 'true');
-                this.canvas3d.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;z-index:0;pointer-events:none;display:block;';
+                this.canvas3d.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;z-index:0;pointer-events:none;display:block;touch-action:none;';
                 overlayCanvas.parentNode.insertBefore(this.canvas3d, overlayCanvas);
 
                 // Make 2D overlay canvas transparent & layered above WebGL
@@ -575,11 +608,16 @@
 
                 this.renderer = new THREE.WebGLRenderer({
                     canvas: this.canvas3d,
-                    antialias: true,
+                    antialias: !this.isLite,
                     alpha: false,
-                    powerPreference: 'high-performance'
+                    stencil: false,
+                    powerPreference: this.isLite ? 'default' : 'high-performance',
+                    precision: this.isLite ? 'mediump' : 'highp'
                 });
-                this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+                const initialPR = this.isLite
+                    ? Math.min(window.devicePixelRatio || 1, 0.78)
+                    : Math.min(window.devicePixelRatio || 1, 1.5);
+                this.renderer.setPixelRatio(initialPR);
                 this.renderer.outputEncoding = THREE.sRGBEncoding;
                 this.renderer.toneMapping = THREE.NoToneMapping;
 
@@ -646,10 +684,17 @@
                 this.initPools();
                 this.buildStageEnvironment('battlefield');
 
-                // Handle WebGL context loss cleanly
+                // Handle WebGL context loss/restore cleanly
                 this.canvas3d.addEventListener('webglcontextlost', (e) => {
                     e.preventDefault();
                     this.enabled = false;
+                });
+                this.canvas3d.addEventListener('webglcontextrestored', () => {
+                    if (this.resolvedMode !== '2d') {
+                        this.enabled = true;
+                        this.stageKey = null;
+                        this.resize(window.innerWidth, window.innerHeight);
+                    }
                 });
 
                 this.enabled = true;
@@ -660,11 +705,72 @@
             }
         }
 
+        readSavedGraphicsMode() {
+            try {
+                const raw = localStorage.getItem('smashturbanda_settings');
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (parsed.graphicsMode) return parsed.graphicsMode;
+                }
+            } catch (e) {}
+            return 'auto';
+        }
+
+        resolveGraphicsMode(mode) {
+            if (mode === '2d' || mode === '25d_lite' || mode === '25d_high') return mode;
+            return this.isMobile ? '25d_lite' : '25d_high';
+        }
+
+        setGraphicsMode(mode) {
+            this.graphicsMode = mode || 'auto';
+            const next = this.resolveGraphicsMode(this.graphicsMode);
+            if (next === '2d') {
+                this.resolvedMode = '2d';
+                this.isLite = true;
+                this.enabled = false;
+                if (this.canvas3d) this.canvas3d.style.display = 'none';
+                this.overlayCanvas.style.background = '';
+                return;
+            }
+            if (this.renderer && this.canvas3d) {
+                this.resolvedMode = next;
+                this.isLite = (next === '25d_lite');
+                this.canvas3d.style.display = 'block';
+                this.overlayCanvas.style.background = 'transparent';
+                this.enabled = true;
+                this._lastW = 0;
+                this._lastH = 0;
+                this.stageKey = null;
+                this.resize(window.innerWidth, window.innerHeight);
+            }
+            // If WebGL was never created because initial mode was '2d', page reload will initialize it cleanly.
+        }
+
+        stageMat(hex, opts = {}) {
+            if (this.isLite) {
+                return this.bank.basicMat(hex, opts);
+            }
+            return this.bank.toonMat(hex, opts);
+        }
+
         resize(w, h) {
             if (!this.renderer || !this.camera) return;
-            const rw = Math.max(1, w);
-            const rh = Math.max(1, h);
-            this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+            const rw = Math.max(1, Math.round(w));
+            const rh = Math.max(1, Math.round(h));
+            const effectivePR = this.isLite
+                ? Math.min(window.devicePixelRatio || 1, 0.78)
+                : Math.min(window.devicePixelRatio || 1, 1.5);
+            if (
+                Math.abs(rw - this._lastW) < 4 &&
+                Math.abs(rh - this._lastH) < 4 &&
+                Math.abs(effectivePR - this._lastEffectivePR) < 0.01
+            ) {
+                return;
+            }
+            this._lastW = rw;
+            this._lastH = rh;
+            this._lastEffectivePR = effectivePR;
+            this.renderer.setPixelRatio(effectivePR);
             this.renderer.setSize(rw, rh, false);
             this.camera.aspect = rw / rh;
             this.camera.updateProjectionMatrix();
@@ -681,7 +787,8 @@
             const beamGeo = this.bank.geo('vfx_beam', () => new THREE.ConeGeometry(2.6, 22, 16, 1, true));
 
             this.particlePool = [];
-            for (let i = 0; i < MAX_PARTICLES; i++) {
+            const maxParticles = this.isLite ? MAX_PARTICLES_MOBILE : MAX_PARTICLES;
+            for (let i = 0; i < maxParticles; i++) {
                 const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 1, depthWrite: false });
                 mat.userData.sharedMat = true;
                 const mesh = new THREE.Mesh(pGeo, mat);
@@ -784,7 +891,8 @@
         }
 
         spawnBurst(wx, wy, color, count = 12, speed = 6, size = 1.0, gravity = 14) {
-            for (let i = 0; i < count; i++) {
+            const finalCount = this.isLite ? Math.max(2, Math.round(count * 0.4)) : count;
+            for (let i = 0; i < finalCount; i++) {
                 const a = Math.random() * Math.PI * 2;
                 const sp = (0.35 + Math.random() * 0.85) * speed;
                 const vz = (Math.random() - 0.35) * speed * 0.5;
@@ -1004,7 +1112,7 @@
             this.ambientVel = null;
 
             // Sky dome backdrop plane (curved far background quad — super lightweight!)
-            const skyTex = this.bank.getSkyTexture(stageKey);
+            const skyTex = this.bank.getSkyTexture(stageKey, this.isLite);
             const skyGeo = new THREE.PlaneGeometry(118, 66);
             const skyMat = new THREE.MeshBasicMaterial({ map: skyTex, depthWrite: false, fog: false });
             const skyMesh = new THREE.Mesh(skyGeo, skyMat);
@@ -1037,9 +1145,11 @@
             // Stage-specific low-poly 2.5D architecture
             const addCloudCluster = (x, y, z, scale, colorHex, speed = 0.25) => {
                 const cg = new THREE.Group();
-                const mat = this.bank.toonMat(colorHex, { opacity: 0.9 });
+                const mat = this.stageMat(colorHex, { opacity: 0.9 });
                 const puffGeo = this.bank.geo('bg_puff', () => new THREE.IcosahedronGeometry(1, 1));
-                const offsets = [[-1.3, -0.1, 0, 0.85], [-0.4, 0.35, 0.2, 1.15], [0.65, 0.2, -0.1, 1.05], [1.5, -0.15, 0, 0.78]];
+                const offsets = this.isLite
+                    ? [[-0.6, 0.05, 0, 1.05], [0.7, 0.1, -0.05, 0.92]]
+                    : [[-1.3, -0.1, 0, 0.85], [-0.4, 0.35, 0.2, 1.15], [0.65, 0.2, -0.1, 1.05], [1.5, -0.15, 0, 0.78]];
                 offsets.forEach(([ox, oy, oz, s]) => {
                     const m = new THREE.Mesh(puffGeo, mat);
                     m.userData.sharedGeo = true;
@@ -1135,18 +1245,20 @@
                 // Giant rotating background clockwork gears!
                 const makeGear = (outerR, teeth, col, z, x, y, spd) => {
                     const gg = new THREE.Group();
-                    const mat = this.bank.toonMat(col);
-                    const rim = new THREE.Mesh(new THREE.TorusGeometry(outerR, outerR * 0.16, 6, 20), mat);
+                    const mat = this.stageMat(col);
+                    const rim = new THREE.Mesh(new THREE.TorusGeometry(outerR, outerR * 0.16, this.isLite ? 4 : 6, this.isLite ? 12 : 20), mat);
                     gg.add(rim);
-                    const hub = new THREE.Mesh(new THREE.CylinderGeometry(outerR * 0.28, outerR * 0.28, 0.4, 12), mat);
+                    const hub = new THREE.Mesh(new THREE.CylinderGeometry(outerR * 0.28, outerR * 0.28, 0.4, this.isLite ? 8 : 12), mat);
                     hub.rotation.x = Math.PI * 0.5;
                     gg.add(hub);
-                    for (let i = 0; i < teeth; i++) {
-                        const a = (i / teeth) * Math.PI * 2;
-                        const tMesh = new THREE.Mesh(new THREE.BoxGeometry(outerR * 0.22, outerR * 0.3, 0.35), mat);
-                        tMesh.position.set(Math.cos(a) * outerR * 1.12, Math.sin(a) * outerR * 1.12, 0);
-                        tMesh.rotation.z = a;
-                        gg.add(tMesh);
+                    if (!this.isLite) {
+                        for (let i = 0; i < teeth; i++) {
+                            const a = (i / teeth) * Math.PI * 2;
+                            const tMesh = new THREE.Mesh(new THREE.BoxGeometry(outerR * 0.22, outerR * 0.3, 0.35), mat);
+                            tMesh.position.set(Math.cos(a) * outerR * 1.12, Math.sin(a) * outerR * 1.12, 0);
+                            tMesh.rotation.z = a;
+                            gg.add(tMesh);
+                        }
                     }
                     gg.position.set(x, y, z);
                     this.stageGroup.add(gg);
@@ -1196,9 +1308,10 @@
                     trunk.rotation.z = lean;
                     pg.add(trunk);
                     const topX = -Math.sin(lean) * 1.5;
-                    for (let i = 0; i < 5; i++) {
-                        const a = (i / 5) * Math.PI * 2;
-                        const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.45, 2.0, 4), this.bank.toonMat(0x22c55e));
+                    const leafCount = this.isLite ? 3 : 5;
+                    for (let i = 0; i < leafCount; i++) {
+                        const a = (i / leafCount) * Math.PI * 2;
+                        const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.45, 2.0, 4), this.stageMat(0x22c55e));
                         leaf.position.set(topX + Math.cos(a) * 0.7, 3.0, Math.sin(a) * 0.6);
                         leaf.rotation.z = -Math.cos(a) * 1.15;
                         leaf.rotation.x = Math.sin(a) * 0.8;
@@ -1397,6 +1510,7 @@
         }
 
         addAmbientParticles(colorHex, count, spreadX, spreadY, size, riseSpeed) {
+            if (this.isLite) return;
             const pos = new Float32Array(count * 3);
             const vel = new Float32Array(count);
             for (let i = 0; i < count; i++) {
@@ -1450,20 +1564,28 @@
             const zDepth = isSemi ? 2.4 : (isBreak ? 3.0 : (isWall ? 2.2 : 4.2));
             const entry = { group, kind: isWall ? 'wall' : (isBreak ? 'break' : (isSemi ? 'semi' : 'solid')), zDepth, wasBroken: !!plat.broken };
 
+            const outlinePlat = this.isLite ? 0 : 0.012;
+            const deckMatFactory = (tex) => this.isLite
+                ? new THREE.MeshBasicMaterial({ map: tex })
+                : new THREE.MeshToonMaterial({ map: tex, gradientMap: this.bank.toonGradient });
             if (isWall) {
                 // Terranova chiseled earth pillar
-                const geo = new THREE.BoxGeometry(1, 1, 1);
-                const mat = new THREE.MeshToonMaterial({
-                    map: this.bank.getSurfaceTexture('sandstone'),
-                    color: 0xa16207,
-                    gradientMap: this.bank.toonGradient
-                });
-                const main = makeToonMesh(geo, mat, this.bank, 0.03);
+                const geo = this.bank.geo('plat_unit_box', () => new THREE.BoxGeometry(1, 1, 1));
+                const mat = this.isLite
+                    ? new THREE.MeshBasicMaterial({ map: this.bank.getSurfaceTexture('sandstone'), color: 0xa16207 })
+                    : new THREE.MeshToonMaterial({
+                        map: this.bank.getSurfaceTexture('sandstone'),
+                        color: 0xa16207,
+                        gradientMap: this.bank.toonGradient
+                    });
+                const main = makeToonMesh(geo, mat, this.bank, this.isLite ? 0 : 0.03);
+                main.userData.sharedGeo = true;
                 group.add(main);
                 const cap = new THREE.Mesh(
-                    new THREE.BoxGeometry(1.08, 0.14, 1.06),
-                    this.bank.toonMat(0xc99c2e)
+                    this.bank.geo('wall_cap', () => new THREE.BoxGeometry(1.08, 0.14, 1.06)),
+                    this.stageMat(0xc99c2e)
                 );
+                cap.userData.sharedGeo = true;
                 group.add(cap);
                 entry.main = main;
                 entry.cap = cap;
@@ -1471,13 +1593,13 @@
             } else if (isBreak) {
                 const tex = this.bank.getSurfaceTexture('brick');
                 const geo = new THREE.BoxGeometry(pw, ph, zDepth);
-                const mat = new THREE.MeshToonMaterial({ map: tex, gradientMap: this.bank.toonGradient });
-                const main = makeToonMesh(geo, mat, this.bank, 0.015);
+                const mat = deckMatFactory(tex);
+                const main = makeToonMesh(geo, mat, this.bank, this.isLite ? 0 : 0.015);
                 group.add(main);
                 // Front edge matte amber seam (keeps brick top surface visible!)
                 const trim = new THREE.Mesh(
                     new THREE.BoxGeometry(pw + 0.1, 0.08, 0.14),
-                    this.bank.toonMat(0xc98a2e)
+                    this.stageMat(0xc98a2e)
                 );
                 trim.position.set(0, ph * 0.5 - 0.02, zDepth * 0.5 + 0.04);
                 group.add(trim);
@@ -1495,11 +1617,11 @@
             } else if (isSemi) {
                 // Sleek floating pass-through deck with crisp trim & glowing underside strip
                 const geo = new THREE.BoxGeometry(pw, ph + 0.1, zDepth);
-                const mat = this.bank.toonMat(plat.moving ? 0x263449 : 0x334155, { opacity: 0.96 });
-                const main = makeToonMesh(geo, mat, this.bank, 0.02);
+                const mat = this.stageMat(plat.moving ? 0x263449 : 0x334155, { opacity: 0.96 });
+                const main = makeToonMesh(geo, mat, this.bank, this.isLite ? 0 : 0.02);
                 group.add(main);
                 const trimCol = plat.moving ? 0x4599bf : theme.semiTrim;
-                const edgeMat = this.bank.toonMat(trimCol);
+                const edgeMat = this.stageMat(trimCol);
                 const trim = new THREE.Mesh(
                     new THREE.BoxGeometry(pw + 0.12, 0.09, 0.14),
                     edgeMat
@@ -1520,13 +1642,13 @@
             } else {
                 // Solid main stage platform with exposed textured top deck & crisp beveled trim!
                 const tex = this.bank.getSurfaceTexture(theme.tex);
-                const sideMat = new THREE.MeshToonMaterial({ map: tex, gradientMap: this.bank.toonGradient });
+                const sideMat = deckMatFactory(tex);
                 let deckMat = sideMat;
                 if (this.stageKey === 'islands') {
-                    const grassTopMat = new THREE.MeshToonMaterial({ map: this.bank.getSurfaceTexture('grassTop'), gradientMap: this.bank.toonGradient });
+                    const grassTopMat = deckMatFactory(this.bank.getSurfaceTexture('grassTop'));
                     deckMat = [sideMat, sideMat, grassTopMat, sideMat, sideMat, sideMat];
                 }
-                const deck = makeToonMesh(new THREE.BoxGeometry(pw, ph, zDepth), deckMat, this.bank, 0.012);
+                const deck = makeToonMesh(new THREE.BoxGeometry(pw, ph, zDepth), deckMat, this.bank, outlinePlat);
                 group.add(deck);
 
                 // Clean matte beveled rim bars (no harsh neon strips, keeps textured top deck clean!)
@@ -2400,6 +2522,17 @@
 
             game.projectiles.forEach(pr => {
                 let entry = this.projMeshes.get(pr);
+                const expectedRadius = pr.type === 'bomberman_bomb' ? (pr.explosionRadius || 80) : null;
+                if (entry && (entry.kind !== pr.type || (expectedRadius !== null && entry.radius !== expectedRadius))) {
+                    this.entityGroup.remove(entry.group);
+                    if (entry.chainGroup) this.entityGroup.remove(entry.chainGroup);
+                    if (entry.blastRing) this.entityGroup.remove(entry.blastRing);
+                    safeDisposeObject(entry.group);
+                    if (entry.chainGroup) safeDisposeObject(entry.chainGroup);
+                    if (entry.blastRing) safeDisposeObject(entry.blastRing);
+                    this.projMeshes.delete(pr);
+                    entry = null;
+                }
                 if (!entry) {
                     const group = new THREE.Group();
                     const r = Math.max(0.22, pr.w * S * 0.55);
@@ -2409,13 +2542,7 @@
                     if (pr.type === 'fireball') {
                         // Blazing cel-shaded anime comet oriented along flight vector (+X forward)
                         const glow = new THREE.Sprite(
-                            new THREE.SpriteMaterial({
-                                map: this.bank.softCircle,
-                                color: 0xea6a1a,
-                                transparent: true,
-                                opacity: 0.28,
-                                depthWrite: false
-                            })
+                            this.bank.spriteMat('fb_glow', this.bank.softCircle, 0xea6a1a, 0.28)
                         );
                         glow.scale.set(r * 2.9, r * 2.5, 1);
 
@@ -2473,13 +2600,7 @@
                         // Sleek laser energy bolt with crossed fletching fins & glow halo
                         const len = Math.max(0.75, pr.w * S * 1.75);
                         const halo = new THREE.Sprite(
-                            new THREE.SpriteMaterial({
-                                map: this.bank.softCircle,
-                                color: 0x38bdf8,
-                                transparent: true,
-                                opacity: 0.22,
-                                depthWrite: false
-                            })
+                            this.bank.spriteMat('arr_halo', this.bank.softCircle, 0x38bdf8, 0.22)
                         );
                         halo.scale.set(len * 1.05, 0.45, 1);
 
@@ -2531,59 +2652,61 @@
                         const isAirBomb = pr.type === 'bomb';
                         const bodyColor = isAirBomb ? 0x1e293b : 0x334155;
                         const accentColor = isAirBomb ? 0xec4899 : 0xff4500;
-                        const bodyMat = this.bank.toonMat(bodyColor, { unique: true });
+                        const bodyMat = isAirBomb ? this.bank.toonMat(bodyColor) : this.bank.toonMat(bodyColor, { unique: true });
                         const body = makeToonMesh(
-                            new THREE.SphereGeometry(r, 14, 10),
+                            this.bank.geo('bomb_body', () => new THREE.SphereGeometry(1, 12, 8)),
                             bodyMat,
-                            this.bank, 0.09
+                            this.bank, this.isLite ? 0 : 0.09
                         );
+                        body.userData.sharedGeo = true;
+                        body.scale.setScalar(r);
                         // Glowing metallic equatorial band
                         const band = new THREE.Mesh(
-                            new THREE.TorusGeometry(r * 0.96, Math.max(0.035, r * 0.12), 6, 16),
-                            new THREE.MeshBasicMaterial({ color: accentColor })
+                            this.bank.geo('bomb_band', () => new THREE.TorusGeometry(0.96, 0.12, 5, 14)),
+                            this.bank.basicMat(accentColor)
                         );
+                        band.userData.sharedGeo = true;
                         band.rotation.x = Math.PI * 0.5;
+                        band.scale.setScalar(r);
                         // Specular cartoon shine dot on upper-front-left
                         const shine = new THREE.Mesh(
-                            new THREE.SphereGeometry(r * 0.2, 8, 6),
-                            new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.72 })
+                            this.bank.geo('bomb_shine', () => new THREE.SphereGeometry(0.2, 6, 5)),
+                            this.bank.basicMat(0xffffff, { opacity: 0.72 })
                         );
+                        shine.userData.sharedGeo = true;
                         shine.position.set(-r * 0.34, r * 0.38, r * 0.72);
-                        // Brass fuse collar + curved stem
+                        shine.scale.setScalar(r);
+                        // Brass fuse collar + stem (cached unit geometries to eliminate mid-fight compile/GC stalls)
                         const collar = new THREE.Mesh(
-                            new THREE.CylinderGeometry(r * 0.32, r * 0.38, r * 0.32, 8),
+                            this.bank.geo('bomb_collar', () => new THREE.CylinderGeometry(0.32, 0.38, 0.32, 6)),
                             this.bank.toonMat(0xd9a429)
                         );
+                        collar.userData.sharedGeo = true;
                         collar.position.y = r * 0.92;
+                        collar.scale.setScalar(r);
 
-                        const fuseCurve = new THREE.QuadraticBezierCurve3(
-                            new THREE.Vector3(0, r * 1.05, 0),
-                            new THREE.Vector3(r * 0.25, r * 1.48, 0),
-                            new THREE.Vector3(r * 0.52, r * 1.42, 0)
-                        );
                         const fuseStem = new THREE.Mesh(
-                            new THREE.TubeGeometry(fuseCurve, 6, Math.max(0.028, r * 0.09), 5, false),
+                            this.bank.geo('bomb_fuse', () => {
+                                const fuseCurve = new THREE.QuadraticBezierCurve3(
+                                    new THREE.Vector3(0, 1.05, 0),
+                                    new THREE.Vector3(0.25, 1.48, 0),
+                                    new THREE.Vector3(0.52, 1.42, 0)
+                                );
+                                return new THREE.TubeGeometry(fuseCurve, 5, 0.09, 4, false);
+                            }),
                             this.bank.toonMat(0x92400e)
                         );
+                        fuseStem.userData.sharedGeo = true;
+                        fuseStem.scale.setScalar(r);
+
                         const spark = new THREE.Sprite(
-                            new THREE.SpriteMaterial({
-                                map: this.bank.hitStarTex,
-                                color: 0xffdd55,
-                                transparent: true,
-                                depthWrite: false
-                            })
+                            this.bank.spriteMat('bomb_spark', this.bank.hitStarTex, 0xffdd55, 1)
                         );
                         spark.position.set(r * 0.55, r * 1.44, 0.05);
                         spark.scale.setScalar(Math.max(0.32, r * 0.95));
 
                         const halo = new THREE.Sprite(
-                            new THREE.SpriteMaterial({
-                                map: this.bank.softCircle,
-                                color: accentColor,
-                                transparent: true,
-                                opacity: 0.16,
-                                depthWrite: false
-                            })
+                            this.bank.spriteMat('bomb_halo', this.bank.softCircle, accentColor, 0.16)
                         );
                         halo.scale.setScalar(r * 1.8);
 
@@ -2591,48 +2714,60 @@
 
                         if (isAirBomb) {
                             // Vertical tail stabilizer fins on falling aerial bombs
-                            const finGeo = new THREE.BoxGeometry(r * 1.15, r * 0.52, Math.max(0.04, r * 0.14));
-                            const f1 = new THREE.Mesh(finGeo, this.bank.toonMat(accentColor));
+                            const finGeo = this.bank.geo('bomb_fin', () => new THREE.BoxGeometry(1.15, 0.52, 0.14));
+                            const finMat = this.bank.toonMat(accentColor);
+                            const f1 = new THREE.Mesh(finGeo, finMat);
+                            f1.userData.sharedGeo = true;
                             f1.position.y = r * 0.72;
-                            const f2 = f1.clone();
+                            f1.scale.setScalar(r);
+                            const f2 = new THREE.Mesh(finGeo, finMat);
+                            f2.userData.sharedGeo = true;
+                            f2.position.y = r * 0.72;
                             f2.rotation.y = Math.PI * 0.5;
+                            f2.scale.setScalar(r);
                             group.add(f1, f2);
                         } else {
                             // Faint danger radius ring on the ground plane when Bomberman bomb lands
                             const blastR = Math.max(1.2, (pr.explosionRadius || 80) * S);
                             blastRing = new THREE.Mesh(
-                                new THREE.RingGeometry(blastR * 0.92, blastR, 32),
-                                new THREE.MeshBasicMaterial({ color: 0xff0055, transparent: true, opacity: 0.25, side: THREE.DoubleSide, depthWrite: false })
+                                this.bank.geo('bomb_blast_ring', () => new THREE.RingGeometry(0.92, 1.0, 24)),
+                                this.bank.basicMat(0xff0055, { opacity: 0.25, side: THREE.DoubleSide, depthWrite: false })
                             );
+                            blastRing.userData.sharedGeo = true;
+                            blastRing.scale.setScalar(blastR);
                             blastRing.rotation.x = -Math.PI * 0.5;
                             this.entityGroup.add(blastRing);
                         }
 
-                        entry = { group, body, band, spark, halo, blastRing, kind: pr.type, r, trailTimer: 0 };
+                        entry = { group, body, band, spark, halo, blastRing, kind: pr.type, r, radius: expectedRadius, trailTimer: 0 };
 
                     } else if (pr.type === 'hook') {
-                        // Sculpted 3-prong mechanical brass-and-steel grappling claw
+                        // Sculpted 3-prong mechanical brass-and-steel grappling claw (cached geometries!)
                         const cuff = makeToonMesh(
-                            new THREE.CylinderGeometry(r * 0.55, r * 0.45, r * 0.9, 8),
-                            this.bank.toonMat(0x475569), this.bank, 0.08
+                            this.bank.geo('hook_cuff', () => new THREE.CylinderGeometry(0.55, 0.45, 0.9, 6)),
+                            this.bank.toonMat(0x475569), this.bank, this.isLite ? 0 : 0.08
                         );
+                        cuff.userData.sharedGeo = true;
                         cuff.rotation.z = Math.PI * 0.5;
+                        cuff.scale.setScalar(r);
                         const core = new THREE.Mesh(
-                            new THREE.SphereGeometry(r * 0.34, 8, 6),
-                            new THREE.MeshBasicMaterial({ color: 0x00ccff })
+                            this.bank.geo('hook_core', () => new THREE.SphereGeometry(0.34, 6, 5)),
+                            this.bank.basicMat(0x00ccff)
                         );
+                        core.userData.sharedGeo = true;
                         core.position.x = r * 0.35;
+                        core.scale.setScalar(r);
                         group.add(cuff, core);
 
                         const clawMat = this.bank.toonMat(0xf59e0b);
+                        const prongGeo = this.bank.geo('hook_prong', () => new THREE.BoxGeometry(1.15, 0.28, 0.24));
                         [-1, 0, 1].forEach(idx => {
-                            const prong = makeToonMesh(
-                                new THREE.BoxGeometry(r * 1.15, r * 0.28, r * 0.24),
-                                clawMat, this.bank, 0.08
-                            );
+                            const prong = makeToonMesh(prongGeo, clawMat, this.bank, this.isLite ? 0 : 0.08);
+                            prong.userData.sharedGeo = true;
                             const angle = idx * 0.58;
                             prong.position.set(r * 0.85, Math.sin(angle) * r * 0.45, Math.cos(angle) * r * 0.25 * (idx === 0 ? -1 : 1));
                             prong.rotation.z = angle * 0.6;
+                            prong.scale.setScalar(r);
                             group.add(prong);
                         });
 
@@ -2653,11 +2788,13 @@
 
                 const wx = toWX(pr.x + pr.w * 0.5);
                 const wy = toWY(pr.y + pr.h * 0.5);
+                const vx = Number.isFinite(pr.vx) ? pr.vx : 0;
+                const vy = Number.isFinite(pr.vy) ? pr.vy : 0;
+                const hasVel = (vx !== 0 || vy !== 0);
                 entry.group.position.set(wx, wy, 0.14);
 
                 if (pr.type === 'fireball') {
-                    const angle = Math.atan2(-pr.vy, pr.vx);
-                    entry.group.rotation.z = angle;
+                    entry.group.rotation.z = hasVel ? Math.atan2(-vy, vx) : 0;
                     const flicker = 0.9 + Math.sin(this.elapsed * 38) * 0.14;
                     entry.innerTail.scale.set(entry.r * flicker, entry.r * (1.05 + Math.cos(this.elapsed * 30) * 0.22), entry.r * flicker);
                     entry.outerTail.scale.set(entry.r * flicker, entry.r * (1.1 + Math.sin(this.elapsed * 26) * 0.28), entry.r * flicker);
@@ -2668,10 +2805,10 @@
 
                     entry.trailTimer -= dt;
                     if (entry.trailTimer <= 0) {
-                        entry.trailTimer = 0.022;
-                        const speed = Math.hypot(pr.vx, pr.vy) || 10;
-                        const tx = -pr.vx / speed;
-                        const ty = pr.vy / speed;
+                        entry.trailTimer = this.isLite ? 0.14 : 0.022;
+                        const speed = Math.hypot(vx, vy) || 10;
+                        const tx = hasVel ? (-vx / speed) : -1;
+                        const ty = hasVel ? (vy / speed) : 0;
                         // Hot golden ember
                         this.spawnParticle(
                             wx + tx * entry.r * 0.9 + (Math.random() - 0.5) * entry.r * 0.7,
@@ -2686,7 +2823,7 @@
                             -1.2
                         );
                         // Occasional dark rising smoke puff
-                        if (Math.random() < 0.4) {
+                        if (!this.isLite && Math.random() < 0.4) {
                             this.spawnParticle(
                                 wx + tx * entry.r * 1.4,
                                 wy + ty * entry.r * 1.4,
@@ -2702,17 +2839,16 @@
                         }
                     }
                 } else if (pr.type === 'arrow') {
-                    const angle = Math.atan2(-pr.vy, pr.vx);
-                    entry.group.rotation.z = angle;
+                    entry.group.rotation.z = hasVel ? Math.atan2(-vy, vx) : 0;
                     if (entry.ring) entry.ring.position.x = Math.sin(this.elapsed * 20) * 0.16;
                     entry.trailTimer -= dt;
                     if (entry.trailTimer <= 0) {
-                        entry.trailTimer = 0.03;
-                        this.spawnParticle(wx, wy, 0.12, -pr.vx * 0.05, (Math.random() - 0.5) * 0.8, 0, '#67e8f9', 0.36, 0.16, 0);
+                        entry.trailTimer = this.isLite ? 0.16 : 0.03;
+                        this.spawnParticle(wx, wy, 0.12, -vx * 0.05, (Math.random() - 0.5) * 0.8, 0, '#67e8f9', 0.36, 0.16, 0);
                     }
                 } else if (pr.type === 'bomberman_bomb' || pr.type === 'bomb') {
                     if (pr.type === 'bomb') {
-                        entry.group.rotation.z = Math.atan2(-pr.vy, pr.vx) + Math.PI * 0.5;
+                        entry.group.rotation.z = hasVel ? (Math.atan2(-vy, vx) + Math.PI * 0.5) : 0;
                     }
                     if (entry.spark) {
                         const s = Math.max(0.32, entry.r * 0.95) * (0.8 + Math.sin(this.elapsed * 34) * 0.32);
@@ -2720,7 +2856,8 @@
                         entry.spark.material.rotation += dt * 9;
                     }
                     if (pr.type === 'bomberman_bomb') {
-                        const urgent = pr.life < 55;
+                        const life = Number.isFinite(pr.life) ? pr.life : 120;
+                        const urgent = life < 55;
                         const pulse = urgent ? (Math.sin(this.elapsed * 32) > 0) : (Math.sin(this.elapsed * 10) > 0.6);
                         entry.body.material.emissive.setHex(pulse ? 0xff0055 : 0x000000);
                         entry.body.material.emissiveIntensity = pulse ? (urgent ? 0.48 : 0.18) : 0;
@@ -2753,6 +2890,8 @@
                             }
                             entry.chainGroup.instanceMatrix.needsUpdate = true;
                         }
+                    } else {
+                        entry.chainGroup.visible = false;
                     }
                 }
             });
@@ -2789,8 +2928,12 @@
                     beam.position.y = 7;
                     group.add(ring, disc, beam);
                     this.entityGroup.add(group);
-                    entry = { group, ring, disc, beam, texApplied: false };
+                    entry = { group, ring, disc, beam, texApplied: false, kind: item.type };
                     this.itemMeshes.set(item, entry);
+                }
+                if (entry.kind !== item.type) {
+                    entry.kind = item.type;
+                    entry.texApplied = false;
                 }
                 if (!entry.texApplied) {
                     const tex = this.bank.getItemTexture(item.type);
@@ -2838,7 +2981,7 @@
                 const wx = toWX(puma.x + puma.w * 0.5);
                 const wy = toWY(puma.y + puma.h * 0.5);
                 group.position.set(wx, wy, 0.35);
-                if (Math.random() < 0.5) this.spawnParticle(wx - 1.0, wy + (Math.random() - 0.5), 0.1, -3, 1.5, 0, '#ffcc00', 0.85, 0.25, 4);
+                if (Math.random() < (this.isLite ? 0.12 : 0.5)) this.spawnParticle(wx - 1.0, wy + (Math.random() - 0.5), 0.1, -3, 1.5, 0, '#ffcc00', 0.85, 0.25, 4);
             });
 
             // Bombers (flying jet strike!)
@@ -2870,7 +3013,7 @@
                 const wx = toWX(b.x + b.w * 0.5);
                 const wy = toWY(b.y + b.h * 0.5);
                 group.position.set(wx, wy, 0.25);
-                if (Math.random() < 0.5) this.spawnParticle(wx + 1.8, wy, 0.1, 2.5, (Math.random() - 0.5) * 0.6, 0, '#e2e8f0', 0.9, 0.4, 0);
+                if (Math.random() < (this.isLite ? 0.12 : 0.5)) this.spawnParticle(wx + 1.8, wy, 0.1, 2.5, (Math.random() - 0.5) * 0.6, 0, '#e2e8f0', 0.9, 0.4, 0);
             });
         }
 
@@ -2921,7 +3064,7 @@
                 }
             }
 
-            if (this.ambientPoints && !this.reducedMotion) {
+            if (this.ambientPoints && !this.reducedMotion && !this.isLite) {
                 const attr = this.ambientPoints.geometry.attributes.position;
                 for (let i = 0; i < attr.count; i++) {
                     let y = attr.getY(i) + this.ambientVel[i] * dt;
@@ -3239,15 +3382,13 @@
         // ---------------------------------------------------------------------
         render(game, overlayCtx) {
             if (!this.enabled) return;
-            const cw = Math.max(1, this.canvas3d.clientWidth || window.innerWidth);
-            const ch = Math.max(1, this.canvas3d.clientHeight || window.innerHeight);
-            const pr = Math.min(window.devicePixelRatio || 1, 1.5);
-            if (this.canvas3d.width !== Math.floor(cw * pr) || this.canvas3d.height !== Math.floor(ch * pr)) {
-                this.resize(cw, ch);
-            }
             const now = performance.now();
             const dt = clamp((now - this.lastRenderTime) / 1000, 0.001, 0.05);
             this.lastRenderTime = now;
+
+            if (this.canvas3d.width === 0 || this.canvas3d.height === 0) {
+                this.resize(Math.max(1, window.innerWidth), Math.max(1, window.innerHeight));
+            }
 
             if (typeof activeStage !== 'undefined' && activeStage !== this.stageKey) {
                 this.buildStageEnvironment(activeStage);
