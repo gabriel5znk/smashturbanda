@@ -1,0 +1,13 @@
+# Exportaciones locales de afiches promocionales (Typst)
+notas-del-parche/promocion/**/*.pdf
+notas-del-parche/promocion/**/*.png
+notas-del-parche/promocion/**/*.jpg
+notas-del-parche/promocion/**/*.jpeg
+notas-del-parche/promocion/**/*.webp
+notas-del-parche/promocion/**/*.svg
+poster-*.pdf
+poster-*.png
+poster-*.jpg
+poster-*.jpeg
+poster-*.webp
+poster-*.svg

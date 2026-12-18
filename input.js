@@ -140,7 +140,7 @@ const gamepadPrevStates = {}; // keyed by gamepad index
  */
 function getConnectedGamepads() {
     if (!navigator.getGamepads) return [];
-    return Array.from(navigator.getGamepads());
+    return navigator.getGamepads();
 }
 
 /**

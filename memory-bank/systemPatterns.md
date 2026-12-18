@@ -10,6 +10,7 @@ graph TD
     HTML <--> UI[UI Menus & CSS Setup]
     HTML <--> Game[game.js - Core Loop & Physics]
     Game <--> Input
+    Game <--> R25D[renderer25d.js - Three.js 2.5D + 2D Overlay]
     Game <--> Audio[audio.js]
     Game <--> Net[multiplayer.js - PeerJS]
 ```
@@ -19,7 +20,12 @@ graph TD
 1. **Core Loop & Physics (`game.js`)**:
    - Manages state of players, projectiles, particles, platforms, and match criteria.
    - Calculates collisions, knockback velocities, gravity, and bounds checking (blast zones).
-   - Renders all visual frames on the `<canvas>` context.
+   - Renders all visual frames on the `<canvas>` context (or delegates to `renderer25d.js` when WebGL is available).
+
+1b. **2.5D Renderer (`renderer25d.js`)**:
+   - Drives a dynamically created `#game-canvas-3d` WebGL canvas (Three.js r147) beneath the transparent `#game-canvas` 2D overlay.
+   - Tracks state diffs reactively (`damage`, `stocks`, `isGrounded`, `shieldStun`, `jumpsUsed`, `broken`) so Host, Guest, Local, and CPU receive identical animations and VFX with zero extra network payload.
+   - Preserves automatic Canvas 2D fallback if `THREE` or WebGL fails.
 
 2. **Input Manager (`input.js`)**:
    - Captures keyboard key events and polls the Gamepad API.

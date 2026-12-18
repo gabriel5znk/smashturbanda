@@ -1,10 +1,11 @@
 # Project Progress - Smashturbanda
 
 ## Current Version
-- **Release Version**: `26.09.03`
-- **Development Version**: `26.09.03` (Lanzamiento Oficial)
+- **Last Published Release**: `1.0.0` (2026-12-18, SemVer; rework gráfico 2.5D limpio/mate + optimizaciones + fixes)
+- **Next Target**: `1.0.1` (ciclo limpio en `notas-del-parche/en-desarrollo.md`)
 
 ## What Works
+- **2.5D Rendering Engine**: Stylized cel-shaded Three.js WebGL renderer ([renderer25d.js](file:///home/zinko/publico/smashturbanda/renderer25d.js)) with local `vendor/three.min.js`, 9 themed 2.5D stages, 10 articulated fighter rigs, dynamic Smash-style camera, pooled 3D VFX (slashes, shockwaves, hit stars, afterimages, KO blast beams), analytical contact shadows, projected 2D overlay tags/cooldowns/offscreen bubbles, `prefers-reduced-motion` support, and automatic Canvas 2D fallback.
 - **Gameplay System**: Real-time platform physics, platform drop, gravity, collision detection, damage multiplier percentage, and blast zones.
 - **Game Modes**: Versus Local, Versus CPU, Online (P2P), and Training Mode.
 - **Roster & Archetypes**: Multiple selectable characters including: Mago (balanced), Sonic (fast), Gordo (heavy), Zoner (ranged), Palomo (flyer), Blitzcrank (hook/pull), Yone, Bomberman (bombs), and Terranova (earth walls).

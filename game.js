@@ -117,10 +117,10 @@ const CHARACTERS = {
                 p.vx = p.facing * 5;
                 p.shieldStun = 30;
                 playSynthSound('jump');
-                // Trigger repeat spinning hitboxes
+                // Trigger repeat spinning hitboxes (guarded against death/match restart)
                 for (let i = 0; i < 4; i++) {
                     setTimeout(() => {
-                        if (gameEngine && gameEngine.running) {
+                        if (gameEngine && gameEngine.running && !p.respawning && p.stocks > 0 && gameEngine.players.includes(p)) {
                             triggerMeleeHitbox(p, 60, 60, DAMAGE_CONFIG.specials.gordo.spinningSlashHit, 0, 0);
                         }
                     }, i * 80);
@@ -449,6 +449,10 @@ function triggerMeleeHitbox(attacker, w, h, damage, offsetX, offsetY) {
         attackerId: attacker.id
     };
 
+    if (typeof gameEngine !== 'undefined' && gameEngine && gameEngine.renderer25d) {
+        gameEngine.renderer25d.onAttackSwing(attacker, w, h, offsetX, offsetY);
+    }
+
     // Find potential targets (all other players)
     gameEngine.players.forEach(opponent => {
         if (opponent.id === attacker.id || opponent.respawning || opponent.invulnerable > 0) return;
@@ -716,10 +720,15 @@ function triggerZonerSpecial(p, keys) {
     p.zonerCharge = 0;
 }
 
-// Particle effect on death / launch
+// Particle effect on death / launch (capped to avoid unbounded array growth)
+const MAX_ENGINE_PARTICLES = 180;
 function createBlastParticles(x, y, color, customCount = 20, customScale = 1.0) {
+    const arr = gameEngine.particles;
+    if (arr.length + customCount > MAX_ENGINE_PARTICLES) {
+        arr.splice(0, Math.min(arr.length, arr.length + customCount - MAX_ENGINE_PARTICLES));
+    }
     for (let i = 0; i < customCount; i++) {
-        gameEngine.particles.push({
+        arr.push({
             x: x,
             y: y,
             vx: (Math.random() - 0.5) * 15 * customScale,
@@ -763,6 +772,9 @@ class SmashGame {
         this.resize();
         window.addEventListener('resize', () => this.resize());
 
+        // Initialize 2.5D WebGL Renderer (falls back automatically to 2D canvas if WebGL/Three.js unavailable)
+        this.renderer25d = (typeof SmashRenderer25D === 'function') ? new SmashRenderer25D(this.canvas) : null;
+
         // Background Web Worker to prevent tab freezing
         const workerCode = `
             let timer = null;
@@ -781,7 +793,9 @@ class SmashGame {
             };
         `;
         const blob = new Blob([workerCode], { type: 'application/javascript' });
-        this.worker = new Worker(URL.createObjectURL(blob));
+        const workerUrl = URL.createObjectURL(blob);
+        this.worker = new Worker(workerUrl);
+        URL.revokeObjectURL(workerUrl);
         this.worker.onmessage = (e) => {
             if (e.data === 'tick' && document.hidden && this.running) {
                 this.loop(performance.now());
@@ -807,12 +821,22 @@ class SmashGame {
         const scaleX = this.canvas.width / V_WIDTH;
         const scaleY = this.canvas.height / V_HEIGHT;
         this.scale = Math.min(scaleX, scaleY);
+
+        if (this.renderer25d) {
+            this.renderer25d.resize(window.innerWidth, window.innerHeight);
+        }
     }
 
     triggerExplosion(x, y, attackerId, radius = 110, excludePlayerId = null) {
         playSynthSound('explosion');
-        // Spawn explosion particles based on size
+        if (this.renderer25d) {
+            this.renderer25d.onExplosion(x, y, radius);
+        }
+        // Spawn explosion particles based on size (capped)
         const numParticles = Math.round(15 * (radius / 110));
+        if (this.particles.length + numParticles > MAX_ENGINE_PARTICLES) {
+            this.particles.splice(0, Math.min(this.particles.length, this.particles.length + numParticles - MAX_ENGINE_PARTICLES));
+        }
         for (let i = 0; i < numParticles; i++) {
             this.particles.push({
                 x: x,
@@ -1006,6 +1030,10 @@ class SmashGame {
         this.pumas = [];
         this.bombers = [];
         this.itemSpawnTimer = Math.round(Math.random() * 1200 + 600); // 10 to 30 seconds
+
+        if (this.renderer25d) {
+            this.renderer25d.onMatchStart(stageKey, this);
+        }
 
         // Show/Hide overlays
         document.getElementById('menu-main').classList.add('hidden');
@@ -1419,7 +1447,7 @@ class SmashGame {
                 if (b.x <= nextTargetX) {
                     const attacker = this.players.find(pl => pl.id === b.attackerId);
                     if (attacker) {
-                        shootProjectile(attacker, 'bomb', 0, 8, DAMAGE_CONFIG.items.yahuStrikeBomb, 45, 45);
+                        shootProjectile(attacker, 'bomb', 0, 8, DAMAGE_CONFIG.items.yahuStrikeBomb.damage, 45, 45);
                         const lastProj = this.projectiles[this.projectiles.length - 1];
                         if (lastProj) {
                             lastProj.x = b.x + b.w / 2 - lastProj.w / 2;
@@ -1591,34 +1619,46 @@ class SmashGame {
         // Update HUD in real-time
         this.updateHUD();
 
-        // Check for dramatic slow-mo/zoom on final stock death
+        // Check for dramatic slow-mo/zoom on final stock death (allocation-free)
         if (this.matchType === 'stocks' && !this.slowMoActive && this.mode !== 'training') {
-            this.players.forEach(p => {
+            let aliveCount = 0;
+            let activeTeamCount = 0;
+            let firstTeam = null;
+            let secondTeam = null;
+            for (let i = 0; i < this.players.length; i++) {
+                const pl = this.players[i];
+                if (pl.stocks > 0 && !pl.respawning) {
+                    aliveCount++;
+                    if (this.teamsEnabled) {
+                        if (firstTeam === null) { firstTeam = pl.team; activeTeamCount = 1; }
+                        else if (pl.team !== firstTeam && secondTeam === null) { secondTeam = pl.team; activeTeamCount = 2; }
+                        else if (pl.team !== firstTeam && pl.team !== secondTeam) { activeTeamCount = 3; }
+                    }
+                }
+            }
+            for (let i = 0; i < this.players.length; i++) {
+                const p = this.players[i];
                 if (p.stocks === 1 && !p.respawning) {
-                    // Check if this player's death would end the match (i.e. only 1 team or player left alive)
                     let wouldEndGame = false;
                     if (this.teamsEnabled) {
-                        const activeTeams = new Set(this.players.filter(pl => pl.stocks > 0 && !pl.respawning).map(pl => pl.team));
-                        if (activeTeams.size <= 2) {
-                            // If this player is the last one alive on their team
-                            const teamMatesAlive = this.players.filter(pl => pl.team === p.team && pl.stocks > 0 && !pl.respawning && pl.id !== p.id);
-                            if (teamMatesAlive.length === 0) {
-                                wouldEndGame = true;
+                        if (activeTeamCount <= 2) {
+                            let hasTeammate = false;
+                            for (let j = 0; j < this.players.length; j++) {
+                                const pl = this.players[j];
+                                if (pl.team === p.team && pl.stocks > 0 && !pl.respawning && pl.id !== p.id) {
+                                    hasTeammate = true;
+                                    break;
+                                }
                             }
+                            if (!hasTeammate) wouldEndGame = true;
                         }
-                    } else {
-                        const aliveCount = this.players.filter(pl => pl.stocks > 0 && !pl.respawning).length;
-                        if (aliveCount <= 2) {
-                            wouldEndGame = true;
-                        }
+                    } else if (aliveCount <= 2) {
+                        wouldEndGame = true;
                     }
 
                     if (wouldEndGame) {
-                        // Check if they are flying off-stage with no hope of saving themselves
-                        const stageLeft = 100;
-                        const stageRight = V_WIDTH - 100;
-                        const isFlyingOut = (p.x < stageLeft && p.vx < -6) ||
-                            (p.x > stageRight && p.vx > 6) ||
+                        const isFlyingOut = (p.x < 100 && p.vx < -6) ||
+                            (p.x > V_WIDTH - 100 && p.vx > 6) ||
                             (p.y > V_HEIGHT - 100 && p.vy > 6) ||
                             (p.y < 50 && p.vy < -6);
 
@@ -1626,10 +1666,11 @@ class SmashGame {
                             this.slowMoActive = true;
                             this.slowMoTarget = p;
                             this.slowMoTimer = 90; // 90 frames of slow-mo (1.5 seconds real-time)
+                            break;
                         }
                     }
                 }
-            });
+            }
         }
     }
 
@@ -2587,6 +2628,9 @@ class SmashGame {
         }
 
         createBlastParticles(Math.min(V_WIDTH, Math.max(0, p.x)), Math.min(V_HEIGHT, Math.max(0, p.y)), p.charData.color);
+        if (this.renderer25d) {
+            this.renderer25d.onKO(p.x + p.w * 0.5, p.y + p.h * 0.5, p.charData.color, p.id);
+        }
         playSynthSound('death');
         p.damage = 0; // Reset damage immediately upon death
 
@@ -2737,6 +2781,9 @@ class SmashGame {
         this.slowMoActive = false;
         this.slowMoTarget = null;
         this.slowMoTimer = 0;
+        if (this.worker) {
+            this.worker.postMessage('stop');
+        }
         if (this.updateInterval) {
             clearInterval(this.updateInterval);
             this.updateInterval = null;
@@ -2835,6 +2882,11 @@ class SmashGame {
     }
 
     render() {
+        if (this.renderer25d && this.renderer25d.enabled) {
+            this.renderer25d.render(this, this.ctx);
+            return;
+        }
+
         this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
 
         this.ctx.save();

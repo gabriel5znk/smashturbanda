@@ -1586,7 +1586,7 @@ function overrideGameLoopForP2P() {
                 pt.x += pt.vx;
                 pt.y += pt.vy;
                 pt.vy += 0.2; // gravity effect
-                pt.alpha -= 1 / pt.life;
+                pt.alpha -= 1 / Math.max(1, pt.life || 30);
                 if (pt.alpha <= 0) {
                     gameEngine.particles.splice(i, 1);
                 }
@@ -1733,12 +1733,12 @@ function applyHostStateToGuest(state) {
                     // Spawn local hit particles
                     for (let i = 0; i < Math.min(10, Math.floor(diff * 0.8) + 3); i++) {
                         gameEngine.particles.push({
-                            x: pState[0] + localPlayer.width / 2, // Index of 'x'
-                            y: pState[1] + localPlayer.height / 2, // Index of 'y'
+                            x: pState[0] + (localPlayer.w || 32) / 2, // Index of 'x'
+                            y: pState[1] + (localPlayer.h || 48) / 2, // Index of 'y'
                             vx: (Math.random() - 0.5) * 8,
                             vy: (Math.random() - 0.5) * 8 - 2,
                             radius: Math.random() * 4 + 2,
-                            color: localPlayer.colorAlt || '#ffffff',
+                            color: (localPlayer.charData && localPlayer.charData.colorAlt) || '#ffffff',
                             alpha: 1,
                             life: 30
                         });
